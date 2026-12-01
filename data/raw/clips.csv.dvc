@@ -1,0 +1,5 @@
+outs:
+- md5: 5dc0ac5d3c60ca569643461b4d133f74
+  size: 44571
+  hash: md5
+  path: clips.csv

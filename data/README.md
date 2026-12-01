@@ -14,7 +14,7 @@
 | Lisensi | Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (`CC BY-NC-SA 4.0`) |
 | Atribusi | Livingstone SR, Russo FA (2018). *The Ryerson Audio-Visual Database of Emotional Speech and Song (RAVDESS): A dynamic, multimodal set of facial and vocal expressions in North American English*. PLoS ONE 13(5): e0196391. <https://doi.org/10.1371/journal.pone.0196391> |
 
-Kewajiban lisensi `CC BY-NC-SA 4.0`: cantumkan atribusi kepada pencipta asli, gunakan hanya untuk tujuan non-komersial, dan bagikan karya turunan dengan lisensi yang sama. Berkas audio mentah, arsip `.zip`, dan `data/raw/` tidak di-commit ke Git (diabaikan melalui `.gitignore`) dan dikelola menggunakan DVC serta remote lokal.
+Kewajiban lisensi `CC BY-NC-SA 4.0`: cantumkan atribusi kepada pencipta asli, gunakan hanya untuk tujuan non-komersial, dan bagikan karya turunan dengan lisensi yang sama. Berkas audio mentah (`data/raw/wavs/`) dan arsip `.zip` (`data/*.zip`) tidak di-commit ke Git dan tidak diunggah ke remote DVC agar distribusi media tetap mengikuti batas izin sumber asli; hanya manifest dan tabel fitur turunan (`data/raw/manifest.csv` dan `data/raw/clips.csv`) yang dilacak oleh DVC.
 
 ## Label emosi RAVDESS terpilih
 
@@ -61,3 +61,63 @@ Tabel fitur hasil ekstraksi (`data/raw/clips.csv`) diawali kolom metadata `clip_
 6. `rms_p95_dbfs` — persentil ke-95 energi RMS dalam dBFS.
 
 Ekstraktor membaca berkas WAV dari `Audio_Speech_Actors_01-24.zip`, menggabungkan kanal ke mono dan melakukan resampling dari 48 kHz ke 16 kHz ke `data/raw/wavs/` (`PCM_16`), lalu memotong sinyal menjadi bingkai 40 ms (640 sampel) setiap 10 ms (160 sampel). Ketika `voiced_fraction == 0`, kedua statistik nada (`pitch_median_hz` dan `pitch_std_hz`) ditulis `0.0`. Dua kali ekspor dari arsip yang sama menghasilkan hash SHA-256 yang identik untuk `manifest.csv` dan `clips.csv`.
+
+## Versioning data dan remote DVC
+
+| Atribut DVC | Nilai |
+| --- | --- |
+| Remote default (`origin`) | `https://dagshub.com/FadilAlfaizii/RA-mlops-kelompok-04.dvc` |
+| Berkas terlacak DVC | `data/raw/manifest.csv` (`data/raw/manifest.csv.dvc`), `data/raw/clips.csv` (`data/raw/clips.csv.dvc`) |
+| Pipeline validasi | `dvc.yaml` (stage `validate`, dikunci pada `dvc.lock`) |
+| Checksum `manifest.csv` | MD5 `e34efd9605671460848c1b8f29b15055` · SHA-256 `acc5ab708ebf968d544391154e93c2f97ccc1897a86aafda6eed315ff1df6d59` (25.318 byte) |
+| Checksum `clips.csv` | MD5 `5dc0ac5d3c60ca569643461b4d133f74` · SHA-256 `3e0837ef57dd445ee910870464644f8d847702b3e9b88ce24bfc3ee3a16acfb1` (44.571 byte) |
+
+### Mengambil versi data yang sama (untuk seluruh anggota tim)
+
+Untuk mengambil versi data yang terikat pada commit atau tag Git tertentu dari clone bersih:
+
+```powershell
+git checkout <branch-atau-commit>
+python -m dvc pull
+python -m dvc repro
+```
+
+`dvc pull` mengambil `data/raw/manifest.csv` dan `data/raw/clips.csv` langsung dari remote DagsHub (tanpa login jika repo publik), sedangkan `dvc repro` menjalankan validasi otomatis dan mencetak `manifest_sha256` serta `table_sha256`.
+
+### Mengunggah pembaruan data ke DagsHub (khusus pengelola data)
+
+Simpan kredensial DagsHub secara lokal di `.dvc/config.local` (diabaikan otomatis oleh `.dvc/.gitignore`, **jangan** pernah commit token ke Git):
+
+```powershell
+python -m dvc remote modify origin --local auth basic
+python -m dvc remote modify origin --local user <username-dagshub>
+python -m dvc remote modify origin --local password <dagshub-access-token>
+python -m dvc push
+```
+
+### Bukti verifikasi `dvc pull` vs pembangunan ulang dari ZIP
+
+Dari clone bersih di mesin anggota lain:
+
+```powershell
+git clone https://github.com/FadilAlfaizii/mlops-kelompok-04.git
+cd mlops-kelompok-04
+git checkout feat/data-dvc
+uv --cache-dir .uv-cache pip install --target .uv-deps --python 3.12 -r requirements.txt
+$env:PYTHONPATH = (Resolve-Path .uv-deps).Path
+$python = uv --cache-dir .uv-cache python find 3.12
+
+# 1. Tarik versi data dari remote DVC dan catat hash
+& $python -m dvc pull
+& $python -m src.data.dataset
+
+# 2. Bangun ulang dari arsip resmi RAVDESS ke direktori terpisah dan bandingkan hash
+& $python -m src.data.dataset --archive <path-ke>/Audio_Speech_Actors_01-24.zip `
+  --manifest data/raw/rebuild_manifest.csv `
+  --table data/raw/rebuild_clips.csv `
+  --wav-dir data/raw/rebuild_wavs
+```
+
+Hasil `table_sha256` dan `manifest_sha256` dari langkah 1 (`dvc pull`) dan langkah 2 (pembangunan ulang dari ZIP) harus identik:
+- `table_sha256 = 3e0837ef57dd445ee910870464644f8d847702b3e9b88ce24bfc3ee3a16acfb1`
+- `manifest_sha256 = acc5ab708ebf968d544391154e93c2f97ccc1897a86aafda6eed315ff1df6d59`

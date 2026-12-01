@@ -1,0 +1,5 @@
+outs:
+- md5: e34efd9605671460848c1b8f29b15055
+  size: 25318
+  hash: md5
+  path: manifest.csv

@@ -1,0 +1,4 @@
+[core]
+    remote = origin
+['remote "origin"']
+    url = https://dagshub.com/FadilAlfaizii/RA-mlops-kelompok-04.dvc
