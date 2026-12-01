@@ -1,0 +1,8 @@
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.venv/
+/data/raw/
+/pytest-cache-files-*/
+/.uv-cache/
+/.uv-deps/
