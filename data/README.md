@@ -74,24 +74,24 @@ Ekstraktor membaca berkas WAV dari `Audio_Speech_Actors_01-24.zip`, menggabungka
 
 ### Mengambil versi data yang sama (untuk seluruh anggota tim)
 
-Untuk mengambil versi data yang terikat pada commit atau tag Git tertentu dari clone bersih:
+Endpoint `.dvc` DagsHub mewajibkan autentikasi HTTP Basic Auth untuk `dvc pull` maupun `dvc push` (meski repo bersifat publik). Simpan akun dan Access Token DagsHub secara lokal di `.dvc/config.local` (diabaikan otomatis oleh `.dvc/.gitignore`, **jangan** pernah commit token ke Git), lalu tarik data versi commit/tag Git yang diinginkan:
 
 ```powershell
 git checkout <branch-atau-commit>
+python -m dvc remote modify origin --local auth basic
+python -m dvc remote modify origin --local user <username-dagshub>
+python -m dvc remote modify origin --local password <dagshub-access-token>
 python -m dvc pull
 python -m dvc repro
 ```
 
-`dvc pull` mengambil `data/raw/manifest.csv` dan `data/raw/clips.csv` langsung dari remote DagsHub (tanpa login jika repo publik), sedangkan `dvc repro` menjalankan validasi otomatis dan mencetak `manifest_sha256` serta `table_sha256`.
+`dvc pull` mengambil `data/raw/manifest.csv` dan `data/raw/clips.csv` langsung dari remote DagsHub sesuai versi pada commit Git aktif, sedangkan `dvc repro` menjalankan validasi otomatis dan mencetak `manifest_sha256` serta `table_sha256`.
 
 ### Mengunggah pembaruan data ke DagsHub (khusus pengelola data)
 
-Simpan kredensial DagsHub secara lokal di `.dvc/config.local` (diabaikan otomatis oleh `.dvc/.gitignore`, **jangan** pernah commit token ke Git):
+Setelah kredensial lokal di `.dvc/config.local` terpasang dan perubahan pada `data/raw/manifest.csv` atau `data/raw/clips.csv` dilacak ulang lewat `dvc add`, unggah cache dengan:
 
 ```powershell
-python -m dvc remote modify origin --local auth basic
-python -m dvc remote modify origin --local user <username-dagshub>
-python -m dvc remote modify origin --local password <dagshub-access-token>
 python -m dvc push
 ```
 
@@ -107,7 +107,10 @@ uv --cache-dir .uv-cache pip install --target .uv-deps --python 3.12 -r requirem
 $env:PYTHONPATH = (Resolve-Path .uv-deps).Path
 $python = uv --cache-dir .uv-cache python find 3.12
 
-# 1. Tarik versi data dari remote DVC dan catat hash
+# 1. Pasang kredensial lokal DagsHub, tarik data dari remote DVC, dan catat hash
+& $python -m dvc remote modify origin --local auth basic
+& $python -m dvc remote modify origin --local user <username-dagshub>
+& $python -m dvc remote modify origin --local password <dagshub-access-token>
 & $python -m dvc pull
 & $python -m src.data.dataset
 

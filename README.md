@@ -24,7 +24,7 @@ Pembagian mengikuti ID aktor (`actor_id`) agar suara aktor yang sama tidak bocor
 Remote DVC tim dikonfigurasi sebagai default (`origin`) pada DagsHub:
 `https://dagshub.com/FadilAlfaizii/RA-mlops-kelompok-04.dvc`.
 
-Dari clone bersih tanpa mengunduh arsip ZIP 208 MB, jalankan:
+Dari clone bersih tanpa mengunduh arsip ZIP 208 MB, siapkan kredensial lokal DagsHub (tersimpan di `.dvc/config.local`, diabaikan otomatis oleh Git — diperlukan DagsHub untuk `dvc pull` maupun `dvc push`), lalu jalankan:
 
 ```powershell
 git clone https://github.com/FadilAlfaizii/mlops-kelompok-04.git
@@ -32,6 +32,9 @@ cd mlops-kelompok-04
 uv --cache-dir .uv-cache pip install --target .uv-deps --python 3.12 -r requirements.txt
 $env:PYTHONPATH = (Resolve-Path .uv-deps).Path
 $python = uv --cache-dir .uv-cache python find 3.12
+& $python -m dvc remote modify origin --local auth basic
+& $python -m dvc remote modify origin --local user <username-dagshub>
+& $python -m dvc remote modify origin --local password <dagshub-access-token>
 & $python -m dvc pull
 & $python -m dvc repro
 & $python -m pytest tests -q
