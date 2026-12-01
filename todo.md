@@ -40,7 +40,8 @@
 
 ### Muhammad Fadil Alfaizi — `feat/tests-ci`
 
-- [ ] Lengkapi pengujian lintas fitur, termasuk API dan monitoring. Jalankan Ruff, pytest, dan build Docker lewat GitHub Actions.
+- [x] Konfigurasi `quality checks status` yang menjalankan Ruff dan pytest.
+- [ ] Lengkapi pengujian lintas fitur, termasuk API dan monitoring.  Build Docker lewat GitHub Actions.
 - [ ] Tambahkan badge CI dan jadikan check wajib untuk `main`.
 
 ### Muhammad Aqil — `feat/monitoring`
