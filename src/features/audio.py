@@ -31,6 +31,14 @@ def load_waveform(path: Path) -> np.ndarray:
     return waveform
 
 
+def convert_to_mono_16khz(source: Path, target: Path) -> Path:
+    """Convert an audio clip to a deterministic 16 kHz mono PCM WAV."""
+    waveform = load_waveform(source)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    sf.write(target, waveform, SAMPLE_RATE, format="WAV", subtype="PCM_16")
+    return target
+
+
 def extract_features(path: Path) -> dict[str, float]:
     """Summarize a clip's fundamental frequency and RMS energy."""
     waveform = load_waveform(path)

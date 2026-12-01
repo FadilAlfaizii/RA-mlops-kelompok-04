@@ -3,6 +3,7 @@ __pycache__/
 .ruff_cache/
 .venv/
 /data/raw/
+/data/*.zip
 /pytest-cache-files-*/
 /.uv-cache/
 /.uv-deps/
