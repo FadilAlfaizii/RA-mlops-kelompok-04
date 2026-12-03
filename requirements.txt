@@ -4,3 +4,4 @@ scikit-learn==1.7.2
 soundfile==0.13.1
 pytest==8.4.2
 ruff==0.14.2
+dvc==3.67.1

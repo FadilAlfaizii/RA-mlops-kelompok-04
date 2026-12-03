@@ -1,0 +1,21 @@
+schema: '2.0'
+stages:
+  validate:
+    cmd: python -m src.data.dataset
+    deps:
+    - path: data/raw/clips.csv
+      hash: md5
+      md5: 5dc0ac5d3c60ca569643461b4d133f74
+      size: 44571
+    - path: data/raw/manifest.csv
+      hash: md5
+      md5: e34efd9605671460848c1b8f29b15055
+      size: 25318
+    - path: src/data/dataset.py
+      hash: md5
+      md5: 9215de5b1be51cbcbc699514f805c6a8
+      size: 11914
+    - path: src/features/audio.py
+      hash: md5
+      md5: 5fb85af698ba27d7a4ef91dce9435efe
+      size: 3624
