@@ -8,3 +8,6 @@ __pycache__/
 /.uv-cache/
 /.uv-deps/
 RAVDESS.zip
+/mlruns/
+/mlartifacts/
+mlflow.db*

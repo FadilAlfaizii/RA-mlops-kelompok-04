@@ -3,17 +3,20 @@ import json
 import sys
 from pathlib import Path
 
+import mlflow
+import mlflow.sklearn
 import numpy as np
 import pytest
+from mlflow import MlflowClient
 
 from src.data.dataset import COLUMNS, LABELS, partition
 from src.features.audio import FEATURE_NAMES
 from src.models.core import make_classifier, metric_bundle
 from src.models.train import (
-    baseline_configurations,
+    default_configurations,
     load_split_arrays,
     main as train_main,
-    run_baseline_suite,
+    run_experiments,
     train_and_evaluate,
 )
 
@@ -60,10 +63,15 @@ def _write_synthetic_table(table_path: Path, dvc_path: Path | None = None) -> No
         )
 
 
-def test_load_split_arrays_and_no_leakage(tmp_path):
+def test_configurations_split_loading_and_no_leakage(tmp_path):
+    configs = default_configurations()
+    assert len(configs) == 13
+    assert {cfg["kind"] for cfg in configs} == {"majority", "logistic", "svm"}
+    assert sum(1 for cfg in configs if cfg["group"] == "logistic-tuning") == 6
+    assert sum(1 for cfg in configs if cfg["group"] == "svm-tuning") == 6
+
     table_path = tmp_path / "clips.csv"
     _write_synthetic_table(table_path)
-
     x_train, y_train, x_val, y_val = load_split_arrays(table_path, ("train",), "validation")
     assert x_train.shape == (12, len(FEATURE_NAMES))
     assert x_val.shape == (12, len(FEATURE_NAMES))
@@ -97,27 +105,71 @@ def test_load_split_arrays_and_no_leakage(tmp_path):
         load_split_arrays(table_path, ("unknown",), "validation")
 
 
-def test_run_baseline_suite_and_reusable_cli(tmp_path, monkeypatch):
+def test_run_experiments_logs_13_configs_and_nested_runs(tmp_path):
     table_path = tmp_path / "clips.csv"
     dvc_path = tmp_path / "clips.csv.dvc"
-    summary_path = tmp_path / "suite_summary.json"
+    summary_path = tmp_path / "mlflow_experiments.json"
     _write_synthetic_table(table_path, dvc_path)
 
-    assert len(baseline_configurations()) == 3
-    summary = run_baseline_suite(
+    db_path = (tmp_path / "mlflow.db").resolve().as_posix()
+    tracking_uri = f"sqlite:///{db_path}"
+
+    summary = run_experiments(
         table_path=table_path,
         dvc_file=dvc_path,
+        experiment_name="test-ravdess-exp",
+        tracking_uri=tracking_uri,
         summary_out=summary_path,
     )
-    assert summary["provenance"]["data_dvc_md5"] == "deadbeef12345678"
-    assert [run["kind"] for run in summary["runs"]] == ["majority", "logistic", "svm"]
-    assert summary["best_config"]["kind"] in {"majority", "logistic", "svm"}
+
+    assert summary["n_configurations"] == 13
     assert summary_path.is_file()
     saved = json.loads(summary_path.read_text(encoding="utf-8"))
-    assert len(saved["runs"]) == 3
+    assert saved["provenance"]["data_dvc_md5"] == "deadbeef12345678"
+    assert saved["best_run"]["run_id"]
+    assert saved["best_run"]["model_uri"].startswith("models:/")
 
-    # Verify reusable CLI entry point for v2 retraining on train + batch evaluated on test
-    single_out = tmp_path / "retrain_summary.json"
+    client = MlflowClient(tracking_uri=tracking_uri)
+    runs = client.search_runs([summary["experiment_id"]])
+    assert len(runs) == 15  # 1 baseline + 2 tuning parents + 12 nested child runs
+    nested_runs = [r for r in runs if "mlflow.parentRunId" in r.data.tags]
+    assert len(nested_runs) == 12
+
+    parent_runs = [r for r in runs if r.data.tags.get("run_kind") == "tuning_parent"]
+    assert len(parent_runs) == 2
+    for parent in parent_runs:
+        assert "best_eval_macro_f1" in parent.data.metrics
+        assert "best_config_name" in parent.data.tags
+
+    config_runs = [r for r in runs if r.data.tags.get("run_kind") in {"baseline", "tuning_trial"}]
+    assert len(config_runs) == 13
+    for run in config_runs:
+        assert "val_macro_f1" in run.data.metrics
+        assert "train_macro_f1" in run.data.metrics
+        assert run.data.tags["data_dvc_md5"] == "deadbeef12345678"
+        assert run.data.tags["data_table_sha256"] == saved["provenance"]["data_table_sha256"]
+        assert "git_commit" in run.data.tags
+        eval_artifacts = [item.path for item in client.list_artifacts(run.info.run_id, "evaluation")]
+        assert "evaluation/confusion_matrix_validation.json" in eval_artifacts
+        assert "evaluation/confusion_matrix_validation.png" in eval_artifacts
+
+    mlflow.set_tracking_uri(tracking_uri)
+    best_model = mlflow.sklearn.load_model(saved["best_run"]["model_uri"])
+    _, _, x_val, _ = load_split_arrays(table_path, ("train",), "validation")
+    preds = best_model.predict(x_val)
+    assert len(preds) == len(x_val)
+    assert set(preds) <= set(LABELS)
+
+
+def test_cli_single_mode_reusable_mlflow_run(tmp_path, monkeypatch):
+    table_path = tmp_path / "clips.csv"
+    dvc_path = tmp_path / "clips.csv.dvc"
+    single_out = tmp_path / "single_run.json"
+    _write_synthetic_table(table_path, dvc_path)
+
+    db_path = (tmp_path / "mlflow.db").resolve().as_posix()
+    tracking_uri = f"sqlite:///{db_path}"
+
     monkeypatch.setattr(
         sys,
         "argv",
@@ -134,6 +186,10 @@ def test_run_baseline_suite_and_reusable_cli(tmp_path, monkeypatch):
             "batch",
             "--eval-split",
             "test",
+            "--experiment-name",
+            "retrain-exp",
+            "--tracking-uri",
+            tracking_uri,
             "--kind",
             "svm",
             "--c-value",
@@ -145,9 +201,7 @@ def test_run_baseline_suite_and_reusable_cli(tmp_path, monkeypatch):
         ],
     )
     train_main()
-    retrain_payload = json.loads(single_out.read_text(encoding="utf-8"))
-    assert retrain_payload["train_splits"] == ["train", "batch"]
-    assert retrain_payload["eval_split"] == "test"
-    assert retrain_payload["train_rows"] == 24
-    assert retrain_payload["eval_rows"] == 12
-    assert 0 <= retrain_payload["eval_metrics"]["macro_f1"] <= 1
+    payload = json.loads(single_out.read_text(encoding="utf-8"))
+    assert payload["run_id"]
+    assert payload["model_uri"].startswith("models:/")
+    assert 0 <= payload["eval_metrics"]["macro_f1"] <= 1
