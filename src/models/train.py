@@ -29,6 +29,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 
 DEFAULT_EXPERIMENT_NAME = "ravdess-emotion-recognition"
+DEFAULT_MODEL_NAME = "ravdess-emotion-classifier"
 DEFAULT_DVC_FILE = Path("data/raw/clips.csv.dvc")
 DEFAULT_LOCAL_DB = Path("mlruns/mlflow.db")
 DEFAULT_SUMMARY_PATH = Path("reports/mlflow_experiments.json")
@@ -317,8 +318,13 @@ def train_and_log_run(
     nested: bool = False,
     run_kind: str = "single",
     tags: dict[str, str] | None = None,
+    tracking_uri: str | None = None,
+    register_model_name: str | None = None,
+    alias: str | None = None,
 ) -> dict[str, Any]:
     """Train and evaluate one model configuration, then log metrics, artifacts, and model."""
+    if tracking_uri:
+        mlflow.set_tracking_uri(tracking_uri)
     outcome = train_and_evaluate(
         config_name=config_name,
         kind=kind,
@@ -396,6 +402,28 @@ def train_and_log_run(
             pip_requirements=_build_pip_requirements(),
         )
 
+    registry_info: dict[str, Any] | None = None
+    if register_model_name:
+        from src.models.registry import register_model_with_alias
+
+        version_tags = {
+            "config_name": config_name,
+            "model_family": kind,
+            "preprocessing": preprocessing,
+            "source_run_id": run.info.run_id,
+            "eval_split": eval_split,
+            f"{eval_split}_macro_f1": f"{eval_metrics['macro_f1']:.6f}",
+            "git_commit": commit_sha,
+            **provenance_info,
+        }
+        registry_info = register_model_with_alias(
+            model_uri=model_info.model_uri,
+            model_name=register_model_name,
+            alias=alias,
+            tags=version_tags,
+            tracking_uri=tracking_uri or mlflow.get_tracking_uri(),
+        )
+
     return {
         "config_name": config_name,
         "kind": kind,
@@ -404,13 +432,18 @@ def train_and_log_run(
         "model_uri": model_info.model_uri,
         "train_metrics": train_metrics,
         "eval_metrics": eval_metrics,
+        "registry": registry_info,
     }
 
 
 def _select_best_run(results: list[dict[str, Any]]) -> dict[str, Any]:
     return max(
         results,
-        key=lambda item: (item["eval_metrics"]["macro_f1"], item["eval_metrics"]["accuracy"]),
+        key=lambda item: (
+            item["eval_metrics"]["macro_f1"],
+            item["eval_metrics"]["accuracy"],
+            item["train_metrics"]["macro_f1"],
+        ),
     )
 
 
@@ -422,6 +455,8 @@ def run_experiments(
     eval_split: str = "validation",
     experiment_name: str = DEFAULT_EXPERIMENT_NAME,
     tracking_uri: str | None = None,
+    registered_model_name: str | None = None,
+    alias: str | None = "champion",
     summary_out: Path | None = DEFAULT_SUMMARY_PATH,
     configs: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
@@ -512,6 +547,19 @@ def run_experiments(
             mlflow.set_tag("parent_run_id", parent_run.info.run_id)
 
     best = _select_best_run(results)
+    registry_info: dict[str, Any] | None = None
+    if registered_model_name:
+        from src.models.registry import register_best_champion
+
+        registry_info = register_best_champion(
+            experiment_name=experiment_name,
+            tracking_uri=resolved_uri,
+            model_name=registered_model_name,
+            alias=alias or "champion",
+            run_id=best["run_id"],
+            report_out=None,
+        )
+
     summary = {
         "tracking_uri": resolved_uri,
         "experiment_id": experiment_id,
@@ -532,6 +580,7 @@ def run_experiments(
             "train_macro_f1": best["train_metrics"]["macro_f1"],
             "confusion_matrix": best["eval_metrics"]["confusion_matrix"],
         },
+        "registry": registry_info,
         "runs": results,
     }
     if summary_out is not None:
@@ -554,6 +603,9 @@ def main() -> None:
     parser.add_argument("--eval-split", default="validation", choices=SPLITS)
     parser.add_argument("--experiment-name", default=DEFAULT_EXPERIMENT_NAME)
     parser.add_argument("--tracking-uri", default=None)
+    parser.add_argument("--register", action="store_true")
+    parser.add_argument("--model-name", default=DEFAULT_MODEL_NAME)
+    parser.add_argument("--alias", default="champion")
     parser.add_argument("--summary-out", type=Path, default=DEFAULT_SUMMARY_PATH)
 
     # Options used when --mode single (for reusable retraining, e.g. Issue 12)
@@ -564,6 +616,9 @@ def main() -> None:
     parser.add_argument("--class-weight", default="balanced")
     args = parser.parse_args()
 
+    target_model = args.model_name if args.register else None
+    target_alias = args.alias if args.register else None
+
     if args.mode == "experiments":
         summary = run_experiments(
             table_path=args.table,
@@ -572,6 +627,8 @@ def main() -> None:
             eval_split=args.eval_split,
             experiment_name=args.experiment_name,
             tracking_uri=args.tracking_uri,
+            registered_model_name=target_model,
+            alias=target_alias,
             summary_out=args.summary_out,
         )
         print(json.dumps(summary, indent=2))
@@ -617,6 +674,9 @@ def main() -> None:
         eval_split=args.eval_split,
         provenance=provenance,
         run_kind="retrain" if len(args.train_splits) > 1 else "single",
+        tracking_uri=args.tracking_uri,
+        register_model_name=target_model,
+        alias=target_alias,
     )
     if args.summary_out is not None:
         args.summary_out.parent.mkdir(parents=True, exist_ok=True)

@@ -1,0 +1,40 @@
+{
+  "model_name": "ravdess-emotion-classifier",
+  "version": "1",
+  "alias": "champion",
+  "registry_uri": "models:/ravdess-emotion-classifier@champion",
+  "source_run_id": "ec8e60f8858147b69606905d7674d6e6",
+  "source_model_uri": "models:/m-ca1d906ccba946b49a71ec1ef3cdc757",
+  "config_name": "logistic-c1.0-balanced",
+  "kind": "logistic",
+  "preprocessing": "SimpleImputer(median)+StandardScaler",
+  "feature_names": [
+    "pitch_median_hz",
+    "pitch_std_hz",
+    "voiced_fraction",
+    "rms_mean_dbfs",
+    "rms_std_dbfs",
+    "rms_p95_dbfs"
+  ],
+  "labels": [
+    "neutral",
+    "sad",
+    "angry"
+  ],
+  "val_macro_f1": 0.6622561703050679,
+  "val_accuracy": 0.6875,
+  "train_macro_f1": 0.6732282171306561,
+  "val_per_class_recall": {
+    "neutral": 0.875,
+    "sad": 0.3125,
+    "angry": 0.96875
+  },
+  "provenance": {
+    "data_table_sha256": "3e0837ef57dd445ee910870464644f8d847702b3e9b88ce24bfc3ee3a16acfb1",
+    "data_dvc_md5": "5dc0ac5d3c60ca569643461b4d133f74"
+  },
+  "git_commit": "5bc63a9",
+  "verified_predictions": [
+    "neutral"
+  ]
+}
